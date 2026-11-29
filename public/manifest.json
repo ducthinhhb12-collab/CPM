@@ -1,0 +1,11 @@
+{
+  "name": "An Gia Smart Home 3D",
+  "short_name": "An Gia 3D",
+  "description": "Quản lý tòa nhà, nhà trọ 3D đa người thuê (Multi-tenant), tính hóa đơn điện nước OCR & thanh toán online.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#D4A853",
+  "orientation": "any",
+  "lang": "vi"
+}

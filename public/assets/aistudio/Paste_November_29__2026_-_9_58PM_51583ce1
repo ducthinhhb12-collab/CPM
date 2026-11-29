@@ -1,0 +1,822 @@
+# 🎯 PHẢN BIỆN & TỐI ƯU THEO YÊU CẦU MỚI
+
+## 📌 TÓM TẮT CÁC THAY ĐỔI BẠN ĐỀ XUẤT
+
+| # | Thay đổi | Trạng thái |
+|---|---|---|
+| 1 | Tenant đăng nhập bằng Facebook + Google (OAuth) | ✅ Đồng ý |
+| 2 | Xóa chat trong app — tenant nhắn tin trực tiếp cho landlord sau khi tìm được phòng | ✅ Đồng ý (đơn giản hóa MVP) |
+| 3 | Xóa toggle chuyển đổi vai trò — chỉ đổi khi đăng xuất | ✅ Đồng ý |
+| 4 | Gói Pro: chụp hóa đơn → OCR → tự động tính tiền | ✅ Đồng ý (tính năng cao cấp) |
+| 5 | Gói Free: nhập tay số điện/nước | ✅ Đồng ý |
+
+---
+
+## 🔥 PHẦN 1: PHẢN BIỆN THẲNG MẶT
+
+### ✅ ĐỒNG Ý — Những thay đổi HỢP LÝ
+
+#### 1. Đăng nhập Facebook + Google (OAuth)
+
+**Tại sao đúng:**
+- Giảm ma sát đăng ký — tenant không cần tạo tài khoản mới, chỉ cần 1 click
+- Facebook và Google là 2 provider phổ biến nhất tại Việt Nam
+- Các PMS hiện đại như TenantCloud, RentRedi đều hỗ trợ social login
+- **Lưu ý:** Chỉ áp dụng cho tenant. Landlord nên đăng ký bằng email + password (vì cần xác thực nghiêm ngặt hơn — CCCD, thông tin pháp lý)
+
+**Rủi ro:**
+- Facebook Login có thể bị chặn ở một số mạng doanh nghiệp/trường học
+- Cần fallback: nếu OAuth fails → đăng ký bằng email/password
+
+#### 2. Xóa chat trong app — tenant nhắn tin trực tiếp
+
+**Tại sao đúng:**
+- Giảm đáng kể độ phức tạp: không cần WebSocket, không cần chat database, không cần real-time sync
+- Tenant đã có Zalo/Facebook Messenger — không cần app chat riêng
+- Phù hợp với hành vi người dùng Việt Nam: "thấy phòng → nhắn tin Zalo → thuê"
+- Các nền tảng như PhòngTrọ365, Trogiup.vn cũng dùng mô hình này: listing → liên hệ → thuê
+
+**Nhược điểm:**
+- Không track được lịch sử giao tiếp trong app
+- Không có notification khi landlord trả lời
+- **Giải pháp:** Thêm nút "Nhắn tin qua Zalo" và "Nhắn tin qua Facebook Messenger" trên listing page
+
+#### 3. Xóa toggle chuyển đổi vai trò
+
+**Tại sao đúng:**
+- Một người dùng thường chỉ có 1 vai trò: hoặc là tenant, hoặc là landlord
+- Toggle gây nhầm lẫn UX
+- Nếu một người vừa là landlord vừa là tenant (hiếm), họ có thể tạo 2 tài khoản
+- **Lưu ý:** Cần lưu role trong database, không cho phép thay đổi sau khi đăng ký
+
+#### 4. Gói Pro: OCR hóa đơn → tự động tính tiền
+
+**Tại sao đúng:**
+- Đây là **killer feature** thực sự — không PMS nào ở Việt Nam có
+- Tiết kiệm thời gian cho landlord: chụp ảnh hóa đơn điện/nước → app tự đọc số → tự tính tiền
+- OCR technology đã đủ成熟: Google Cloud Vision API, Tesseract.js, AWS Textract
+- **Google Cloud Vision API** có endpoint `DOCUMENT_TEXT_DETECTION` chuyên cho hóa đơn, độ chính xác cao
+
+**Tham khảo:**
+- Google Cloud Vision API: $1.50/1000 images (first 1000 free/month)
+- Tesseract.js: free, open-source, chạy trên client-side
+- AWS Textract: $0.015/page
+
+**Khuyến nghị:** Dùng Tesseract.js cho MVP (free, client-side) → nâng cấp lên Google Cloud Vision khi cần độ chính xác cao hơn
+
+#### 5. Gói Free: nhập tay số điện/nước
+
+**Tại sao đúng:**
+- Phân biệt rõ ràng giữa Free và Pro
+- Nhập tay là mô hình truyền thống, vẫn được chấp nhận
+- Tạo động lực nâng cấp lên Pro
+
+---
+
+### ⚠️ CẦN ĐIỀU CHỈNH — Những điểm cần lưu ý
+
+#### Vấn đề 1: "Chỉ đổi vai trò khi đăng xuất" — UX có thể gây nhầm lẫn
+
+**Phản biện:** Nếu user không hiểu cơ chế, họ sẽ nghĩ app bị lỗi khi không tìm thấy nút chuyển vai trò.
+
+**Giải pháp:**
+- Trên profile page, hiển thị rõ: "Vai trò hiện tại: Chủ nhà" + thông báo: "Để thay đổi vai trò, vui lòng đăng xuất và đăng nhập lại"
+- Hoặc: cho phép tạo thêm tài khoản với vai trò khác (1 email có thể tạo 2 tài khoản: 1 tenant + 1 landlord)
+
+#### Vấn đề 2: OCR hóa đơn — độ chính xác không 100%
+
+**Phản biện:**
+- Hóa đơn điện/nước Việt Nam có nhiều định dạng khác nhau (EVN, nước sạch Hà Nội, nước sạch TP.HCM, v.v.)
+- OCR có thể đọc sai số, đặc biệt với ảnh mờ, nghiêng, bóng
+- Nếu OCR đọc sai → tính sai tiền → tenant khiếu nại → landlord mất uy tín
+
+**Giải pháp:**
+- Luôn hiển thị số đã OCR để landlord **xác nhận trước khi lưu**
+- Có nút "Chỉnh sửa thủ công" nếu OCR sai
+- Lưu ảnh gốc + số đã OCR để đối chiếu sau này
+- Hỗ trợ multiple images (chụp nhiều góc)
+
+#### Vấn đề 3: Tenant chỉ nhắn tin ngoài app — khó track conversion
+
+**Phản biện:**
+- Không biết tenant nào đã liên hệ landlord
+- Không biết tin nhắn có thành công thuê phòng không
+- Không có data để optimize search ranking
+
+**Giải pháp:**
+- Thêm "contact tracking": khi tenant click "Nhắn tin qua Zalo", lưu log (tenantId, roomId, timestamp, method)
+- Dashboard landlord: xem số lượt liên hệ cho mỗi phòng
+- Không cần đọc nội dung tin nhắn, chỉ track action
+
+#### Vấn đề 4: Facebook/Google login — cần xử lý email trùng
+
+**Phản biện:**
+- User đăng ký bằng Google (email: abc@gmail.com)
+- Sau đó đăng ký bằng email/password (cùng email: abc@gmail.com)
+- → Xung đột tài khoản
+
+**Giải pháp:**
+- Khi đăng ký bằng email/password, kiểm tra email đã tồn tại từ OAuth chưa
+- Nếu tồn tại → yêu cầu liên kết tài khoản (link account)
+- Hoặc: không cho phép đăng ký email đã có OAuth
+
+---
+
+## 📊 PHẦN 2: MÔ HÌNH DỮ LIỆU ĐIỀU CHỈNH
+
+### 2.1. User & Authentication (MỚI)
+
+```typescript
+interface User {
+  id: string;
+  email?: string;                    // Optional nếu login bằng OAuth
+  passwordHash?: string;             // Optional nếu login bằng OAuth
+  role: 'tenant' | 'landlord';       // Cố định, không đổi sau khi tạo
+  fullName: string;
+  phone?: string;
+  avatarUrl?: string;
+  provider: 'email' | 'facebook' | 'google';
+  providerId: string;                // Facebook/Google user ID
+  createdAt: Date;
+  updatedAt: Date;
+  lastLoginAt: Date;
+}
+
+interface LandlordProfile {
+  id: string;
+  userId: string;
+  cccd?: string;
+  cccdFrontUrl?: string;
+  cccdBackUrl?: string;
+  bankAccount?: string;
+  bankName?: string;
+  address?: string;
+  isVerified: boolean;               // Xác thực CCCD
+  subscriptionId?: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+interface TenantProfile {
+  id: string;
+  userId: string;
+  cccd?: string;
+  dateOfBirth?: Date;
+  gender?: 'male' | 'female' | 'other';
+  workplaceAddress?: string;
+  workplaceCoordinates?: {
+    lat: number;
+    lng: number;
+  };
+  createdAt: Date;
+  updatedAt: Date;
+}
+```
+
+### 2.2. OCR & Utility Reading (MỚI)
+
+```typescript
+interface UtilityReading {
+  id: string;
+  roomId: string;
+  period: string;                    // YYYY-MM
+  type: 'electricity' | 'water';
+  previousReading: number;           // Số cũ
+  currentReading: number;            // Số mới
+  readingMethod: 'manual' | 'ocr';   // Nhập tay hay OCR
+  ocrImageUrl?: string;              // URL ảnh chụp hóa đơn (chỉ có nếu method = ocr)
+  ocrRawText?: string;               // Text raw từ OCR
+  ocrConfidence?: number;            // Độ tin cậy OCR (0-1)
+  verified: boolean;                 // Đã xác nhận bởi landlord
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+interface OCRResult {
+  id: string;
+  roomId: string;
+  period: string;
+  type: 'electricity' | 'water';
+  imageUrl: string;
+  rawText: string;
+  extractedNumber: number;
+  confidence: number;
+  status: 'pending' | 'verified' | 'rejected';
+  verifiedBy?: string;               // Landlord ID
+  verifiedAt?: Date;
+  createdAt: Date;
+}
+```
+
+### 2.3. Contact Tracking (MỚI)
+
+```typescript
+interface ContactLog {
+  id: string;
+  tenantId: string;
+  roomId: string;
+  landlordId: string;
+  method: 'zalo' | 'facebook_messenger' | 'phone_call';
+  timestamp: Date;
+  // Không lưu nội dung tin nhắn — chỉ track action
+}
+```
+
+---
+
+## 🏗️ PHẦN 3: KIẾN TRÚC ĐIỀU CHỈNH
+
+### 3.1. Authentication Flow
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│              AUTHENTICATION FLOW                             │
+├─────────────────────────────────────────────────────────────┤
+│                                                             │
+│  ┌──────────────────┐      ┌──────────────────┐            │
+│  │   TENANT LOGIN   │      │  LANDLORD LOGIN  │            │
+│  │                  │      │                  │            │
+│  │  [Đăng nhập với  │      │  [Email]         │            │
+│  │   Facebook]      │      │  [Password]      │            │
+│  │  [Đăng nhập với  │      │  [Đăng nhập]     │            │
+│  │   Google]        │      │                  │            │
+│  │  [Đăng ký email] │      │  [Quên mật khẩu?]│            │
+│  │                  │      │                  │            │
+│  └──────────────────┘      └──────────────────┘            │
+│                                                             │
+│  ┌─────────────────────────────────────────────────────┐   │
+│  │  Role được xác định khi đăng ký — KHÔNG THỂ ĐỔI      │   │
+│  │  (chỉ có thể tạo tài khoản mới với vai trò khác)     │   │
+│  └─────────────────────────────────────────────────────┘   │
+│                                                             │
+└─────────────────────────────────────────────────────────────┘
+```
+
+### 3.2. OCR Pipeline (Gói Pro)
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│              OCR BILL PROCESSING (PRO ONLY)                  │
+├─────────────────────────────────────────────────────────────┤
+│                                                             │
+│  1. Landlord chụp ảnh hóa đơn (điện/nước)                    │
+│     ↓                                                       │
+│  2. Upload ảnh lên server (S3/Blob storage)                  │
+│     ↓                                                       │
+│  3. Tesseract.js / Google Cloud Vision OCR                   │
+│     ↓                                                       │
+│  4. Parse text → trích xuất số điện/nước                     │
+│     ↓                                                       │
+│  5. Hiển thị kết quả + độ tin cậy (confidence score)         │
+│     ↓                                                       │
+│  6. Landlord xác nhận hoặc chỉnh sửa thủ công                │
+│     ↓                                                       │
+│  7. Lưu vào UtilityReading (method = 'ocr')                  │
+│     ↓                                                       │
+│  8. Tự động tính hóa đơn (dùng số mới - số cũ × đơn giá)     │
+│                                                             │
+└─────────────────────────────────────────────────────────────┘
+```
+
+**OCR Pattern Matching cho hóa đơn Việt Nam:**
+
+```javascript
+// Pattern cho hóa đơn điện EVN
+const electricityPatterns = [
+  /Số\s*cũ\s*:\s*([\d,.\s]+)(?=\s*Số\s*mới)/i,
+  /Chỉ\s*số\s*cũ\s*:\s*([\d,.\s]+)(?=\s*Chỉ\s*số\s*mới)/i,
+  /Số\s*mới\s*:\s*([\d,.\s]+)/i,
+  /Chỉ\s*số\s*mới\s*:\s*([\d,.\s]+)/i,
+];
+
+// Pattern cho hóa đơn nước
+const waterPatterns = [
+  /Chỉ\s*số\s*cũ\s*:\s*([\d,.\s]+)(?=\s*Chỉ\s*số\s*mới)/i,
+  /Số\s*m³\s*cũ\s*:\s*([\d,.\s]+)/i,
+  /Chỉ\s*số\s*mới\s*:\s*([\d,.\s]+)/i,
+  /Số\s*m³\s*mới\s*:\s*([\d,.\s]+)/i,
+];
+
+function extractMeterReading(text, type) {
+  const patterns = type === 'electricity' ? electricityPatterns : waterPatterns;
+  
+  // Tìm số cũ
+  let previousReading = null;
+  for (const pattern of patterns.slice(0, 2)) {
+    const match = text.match(pattern);
+    if (match) {
+      previousReading = parseFloat(match[1].replace(/[,.\s]/g, ''));
+      break;
+    }
+  }
+  
+  // Tìm số mới
+  let currentReading = null;
+  for (const pattern of patterns.slice(2)) {
+    const match = text.match(pattern);
+    if (match) {
+      currentReading = parseFloat(match[1].replace(/[,.\s]/g, ''));
+      break;
+    }
+  }
+  
+  return { previousReading, currentReading };
+}
+```
+
+### 3.3. Contact Flow (Thay thế Chat)
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│              CONTACT FLOW (Thay thế Chat trong app)          │
+├─────────────────────────────────────────────────────────────┤
+│                                                             │
+│  Tenant tìm thấy phòng ưng ý                                │
+│     ↓                                                       │
+│  Click "Liên hệ chủ nhà"                                    │
+│     ↓                                                       │
+│  Chọn phương thức: [Nhắn Zalo] [Nhắn Messenger] [Gọi điện]  │
+│     ↓                                                       │
+│  App mở Zalo/Messenger/Phone với số của landlord            │
+│     ↓                                                       │
+│  Lưu ContactLog (tenantId, roomId, landlordId, method)      │
+│     ↓                                                       │
+│  Landlord thấy trên dashboard: "3 tenant đã liên hệ hôm nay"│
+│     ↓                                                       │
+│  Tenant và landlord trao đổi ngoài app → thuê phòng         │
+│     ↓                                                       │
+│  Landlord cập nhật trạng thái phòng: "Đã thuê"              │
+│                                                             │
+└─────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## 📅 PHẦN 4: LỘ TRÌNH TRIỂN KHAI ĐIỀU CHỈNH (12 TUẦN)
+
+### GIAI ĐOẠN 1: NỀN TẢNG & AUTH (Tuần 1-3)
+
+| STT | Task | Deliverable | Thời gian |
+|---|---|---|---|
+| 1 | Setup project (Vite + React + TypeScript + Tailwind) | Project structure | 2 ngày |
+| 2 | Database schema (PostgreSQL + Prisma) | Schema, migrations | 3 ngày |
+| 3 | **OAuth: Facebook Login** | Facebook OAuth flow, callback | 4 ngày |
+| 4 | **OAuth: Google Login** | Google OAuth flow, callback | 4 ngày |
+| 5 | Email/password auth (cho landlord) | Register, login, JWT | 3 ngày |
+| 6 | Role-based access (cố định, không đổi) | RBAC middleware | 3 ngày |
+| 7 | Landing page (2 lựa chọn: Tenant / Landlord) | Public page | 2 ngày |
+| 8 | Subscription plan (Free/Pro/Business) | Plan schema, trial logic | 3 ngày |
+
+**Tổng: ~3 tuần**
+
+### GIAI ĐOẠN 2: LANDLORD PORTAL (Tuần 4-6)
+
+| STT | Task | Deliverable | Thời gian |
+|---|---|---|---|
+| 9 | CRUD Phòng (tạo, sửa, xóa, danh sách) | Room management | 4 ngày |
+| 10 | CRUD Khách thuê | Tenant management | 4 ngày |
+| 11 | **Nhập tay số điện/nước (Free)** | Manual meter reading form | 3 ngày |
+| 12 | **OCR hóa đơn (Pro)** | Image upload + Tesseract.js OCR | 5 ngày |
+| 13 | Hóa đơn (tạo, xem, trạng thái) | Invoice UI + API | 4 ngày |
+| 14 | Subscription billing (trial → paid) | Trial tracking, payment | 3 ngày |
+| 15 | Dashboard landlord (tổng quan) | Dashboard with stats | 3 ngày |
+
+**Tổng: ~3 tuần**
+
+### GIAI ĐOẠN 3: TENANT PORTAL (Tuần 7-8)
+
+| STT | Task | Deliverable | Thời gian |
+|---|---|---|---|
+| 16 | Tenant dashboard (phòng, hóa đơn) | Dashboard | 3 ngày |
+| 17 | Xem hóa đơn chi tiết | Invoice detail view | 2 ngày |
+| 18 | Thanh toán online (MoMo, ZaloPay) | Payment flow | 4 ngày |
+| 19 | Lịch sử thanh toán | Transaction history | 2 ngày |
+| 20 | Profile tenant (workplace address) | Profile form | 2 ngày |
+
+**Tổng: ~2 tuần**
+
+### GIAI ĐOẠN 4: TÌM KIẾM NHÀ TRỌ (Tuần 9-10)
+
+| STT | Task | Deliverable | Thời gian |
+|---|---|---|---|
+| 21 | Search UI (địa chỉ, nơi làm việc) | Search form | 3 ngày |
+| 22 | Geocoding (Google Maps) | Geocoding API | 2 ngày |
+| 23 | Radius search | Search by distance | 3 ngày |
+| 24 | Listing detail page | Room detail view | 3 ngày |
+| 25 | **Contact buttons (Zalo, Messenger, Phone)** | Contact flow | 3 ngày |
+| 26 | Contact tracking (log) | ContactLog schema + API | 2 ngày |
+| 27 | Filter & sort | Filter UI | 2 ngày |
+
+**Tổng: ~2 tuần**
+
+### GIAI ĐOẠN 5: 3D & HOÀN THIỆN (Tuần 11-12)
+
+| STT | Task | Deliverable | Thời gian |
+|---|---|---|---|
+| 28 | Three.js setup (scene, camera) | 3D canvas | 3 ngày |
+| 29 | 3D model đơn giản (khối hộp) | Default model | 3 ngày |
+| 30 | Room pinning (raycasting) | Pin storage | 3 ngày |
+| 31 | Responsive design (mobile) | Mobile UI | 2 ngày |
+| 32 | Testing + bug fixes | E2E tests | 3 ngày |
+
+**Tổng: ~2 tuần**
+
+---
+
+## 💰 PHẦN 5: MÔ HÌNH ĐỊNH GIÁ ĐIỀU CHỈNH
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│           GÓI QUẢN LÝ CHO CHỦ NHÀ (LANDLORD)                │
+├─────────────────────────────────────────────────────────────┤
+│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐      │
+│  │   FREE       │  │   PRO        │  │   BUSINESS   │      │
+│  │              │  │              │  │              │      │
+│  │  Miễn phí    │  │  120,000đ   │  │  500,000đ   │      │
+│  │  mãi mãi     │  │  /tháng     │  │  /tháng     │      │
+│  │              │  │              │  │              │      │
+│  │  • 1 phòng   │  │  • 10 phòng │  │  • 50 phòng │      │
+│  │  • 5 tenant  │  │  • Unlimited│  │  • Unlimited│      │
+│  │  • Nhập tay  │  │  • tenant   │  │  • tenant   │      │
+│  │    số điện   │  │  • Hóa đơn  │  │  • Hóa đơn  │      │
+│  │    nước      │  │  • Chat     │  │  • Chat     │      │
+│  │  • Hóa đơn   │  │  • 3D full  │  │  • 3D full  │      │
+│  │  • 3D basic  │  │  • Zalo OA  │  │  • Zalo OA  │      │
+│  │  • Trial 30d │  │  • Search   │  │  • Search   │      │
+│  │              │  │  • Analytics│  │  • Analytics│      │
+│  │              │  │  • OCR hóa  │  │  • OCR hóa  │      │
+│  │              │  │    đơn      │  │    đơn      │      │
+│  │              │  │  • Priority │  │  • Priority │      │
+│  │              │  │    support  │  │    support  │      │
+│  └──────────────┘  └──────────────┘  └──────────────┘      │
+└─────────────────────────────────────────────────────────────┘
+```
+
+**Sự khác biệt chính giữa Free và Pro:**
+| Tính năng | Free | Pro |
+|---|---|---|
+| Số điện/nước | Nhập tay | OCR tự động (chụp ảnh) |
+| Số phòng | 1 | 10 |
+| Số tenant | 5 | Unlimited |
+| 3D | Basic (khối hộp) | Full (upload GLB) |
+| Trial | 30 ngày | 30 ngày |
+
+---
+
+## 🔧 PHẦN 6: CODE MẪU — OCR HÓA ĐƠN (Tesseract.js)
+
+### 6.1. Client-side OCR với Tesseract.js
+
+```javascript
+import Tesseract from 'tesseract.js';
+
+async function ocrBill(imageFile, type) {
+  // type: 'electricity' | 'water'
+  
+  const { data: { text, confidence } } = await Tesseract.recognize(
+    imageFile,
+    'vie',  // Vietnamese language
+    {
+      logger: (m) => console.log('OCR progress:', m),
+      tessedit_char_whitelist: '0123456789,. 
+SốMớiCũchỉsố',
+    }
+  );
+  
+  // Parse số từ text
+  const readings = extractMeterReading(text, type);
+  
+  return {
+    rawText: text,
+    confidence,
+    previousReading: readings.previousReading,
+    currentReading: readings.currentReading,
+  };
+}
+
+function extractMeterReading(text, type) {
+  const patterns = type === 'electricity' 
+    ? [
+        /Số\s*cũ\s*:\s*([\d,.\s]+)(?=\s*Số\s*mới)/i,
+        /Chỉ\s*số\s*cũ\s*:\s*([\d,.\s]+)(?=\s*Chỉ\s*số\s*mới)/i,
+        /Số\s*mới\s*:\s*([\d,.\s]+)/i,
+        /Chỉ\s*số\s*mới\s*:\s*([\d,.\s]+)/i,
+      ]
+    : [
+        /Chỉ\s*số\s*cũ\s*:\s*([\d,.\s]+)(?=\s*Chỉ\s*số\s*mới)/i,
+        /Số\s*m³\s*cũ\s*:\s*([\d,.\s]+)/i,
+        /Chỉ\s*số\s*mới\s*:\s*([\d,.\s]+)/i,
+        /Số\s*m³\s*mới\s*:\s*([\d,.\s]+)/i,
+      ];
+  
+  let previousReading = null;
+  for (const pattern of patterns.slice(0, 2)) {
+    const match = text.match(pattern);
+    if (match) {
+      previousReading = parseFloat(match[1].replace(/[,.\s]/g, ''));
+      break;
+    }
+  }
+  
+  let currentReading = null;
+  for (const pattern of patterns.slice(2)) {
+    const match = text.match(pattern);
+    if (match) {
+      currentReading = parseFloat(match[1].replace(/[,.\s]/g, ''));
+      break;
+    }
+  }
+  
+  return { previousReading, currentReading };
+}
+```
+
+### 6.2. React Component — Upload & OCR
+
+```jsx
+function BillOCRUpload({ roomId, period, type, onResult }) {
+  const [image, setImage] = useState(null);
+  const [ocrResult, setOcrResult] = useState(null);
+  const [isProcessing, setIsProcessing] = useState(false);
+
+  const handleImageUpload = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    
+    setImage(URL.createObjectURL(file));
+    setIsProcessing(true);
+    
+    try {
+      const result = await ocrBill(file, type);
+      setOcrResult(result);
+      onResult(result);
+    } catch (error) {
+      console.error('OCR error:', error);
+      alert('Không thể đọc ảnh. Vui lòng thử lại hoặc nhập tay.');
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  return (
+    <div className="bill-ocr-upload">
+      <div className="upload-area">
+        <input
+          type="file"
+          accept="image/*"
+          onChange={handleImageUpload}
+          capture="camera"  // Mở camera trên mobile
+        />
+        <p>Chụp ảnh hóa đơn {type === 'electricity' ? 'điện' : 'nước'}</p>
+      </div>
+      
+      {image && (
+        <img src={image} alt="Bill" className="bill-preview" />
+      )}
+      
+      {isProcessing && (
+        <div className="ocr-progress">
+          <p>Đang đọc hóa đơn...</p>
+        </div>
+      )}
+      
+      {ocrResult && (
+        <div className="ocr-result">
+          <p>Độ tin cậy: {(ocrResult.confidence * 100).toFixed(1)}%</p>
+          
+          <div className="readings">
+            <label>
+              Số cũ:
+              <input
+                type="number"
+                defaultValue={ocrResult.previousReading || ''}
+                onChange={(e) => {
+                  setOcrResult({
+                    ...ocrResult,
+                    previousReading: parseFloat(e.target.value),
+                  });
+                }}
+              />
+            </label>
+            
+            <label>
+              Số mới:
+              <input
+                type="number"
+                defaultValue={ocrResult.currentReading || ''}
+                onChange={(e) => {
+                  setOcrResult({
+                    ...ocrResult,
+                    currentReading: parseFloat(e.target.value),
+                  });
+                }}
+              />
+            </label>
+          </div>
+          
+          <p className="ocr-raw-text">
+            Text đọc được: {ocrResult.rawText.substring(0, 200)}...
+          </p>
+          
+          <button
+            onClick={() => onResult(ocrResult)}
+            disabled={!ocrResult.previousReading || !ocrResult.currentReading}
+          >
+            Xác nhận và lưu
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+```
+
+### 6.3. Server-side: Google Cloud Vision (Nâng cao)
+
+```javascript
+// Khi cần độ chính xác cao hơn Tesseract.js
+const vision = require('@google-cloud/vision');
+const client = new vision.ImageAnnotatorClient();
+
+async function ocrWithGoogleVision(imageBuffer) {
+  const [result] = await client.documentTextDetection(imageBuffer);
+  const fullText = result.fullTextAnnotation.text;
+  
+  // Parse số từ text (same pattern matching)
+  const readings = extractMeterReading(fullText, 'electricity');
+  
+  return {
+    rawText: fullText,
+    confidence: result.fullTextAnnotation.confidence,
+    previousReading: readings.previousReading,
+    currentReading: readings.currentReading,
+  };
+}
+```
+
+---
+
+## 🔧 PHẦN 7: CODE MẪU — FACEBOOK & GOOGLE OAUTH
+
+### 7.1. Facebook Login (Client-side)
+
+```javascript
+// Facebook SDK initialization
+window.fbAsyncInit = function() {
+  FB.init({
+    appId: process.env.FACEBOOK_APP_ID,
+    cookie: true,
+    xfbml: true,
+    version: 'v18.0',
+  });
+};
+
+async function loginWithFacebook() {
+  return new Promise((resolve, reject) => {
+    FB.login((response) => {
+      if (response.authResponse) {
+        const { accessToken, userID } = response.authResponse;
+        
+        // Get user info
+        FB.api('/me', { fields: 'id,name,email,picture' }, (userInfo) => {
+          resolve({
+            provider: 'facebook',
+            providerId: userInfo.id,
+            email: userInfo.email,
+            fullName: userInfo.name,
+            avatarUrl: userInfo.picture?.data?.url,
+            accessToken,
+          });
+        });
+      } else {
+        reject(new Error('User cancelled login'));
+      }
+    }, { scope: 'email,public_profile' });
+  });
+}
+```
+
+### 7.2. Google Login (Client-side)
+
+```javascript
+import { GoogleLogin } from '@react-oauth/google';
+
+function GoogleLoginButton({ onSuccess, onError }) {
+  return (
+    <GoogleLogin
+      onSuccess={(credentialResponse) => {
+        // Decode JWT từ Google
+        const userInfo = jwtDecode(credentialResponse.credential);
+        onSuccess({
+          provider: 'google',
+          providerId: userInfo.sub,
+          email: userInfo.email,
+          fullName: userInfo.name,
+          avatarUrl: userInfo.picture,
+        });
+      }}
+      onError={() => {
+        onError(new Error('Google login failed'));
+      }}
+      text="signin_with"
+      theme="outline"
+      size="large"
+      width="300"
+    />
+  );
+}
+```
+
+### 7.3. Server-side: OAuth Handler
+
+```javascript
+// Express.js backend
+app.post('/api/auth/oauth', async (req, res) => {
+  const { provider, providerId, email, fullName, avatarUrl } = req.body;
+  
+  // Kiểm tra user đã tồn tại chưa
+  let user = await prisma.user.findFirst({
+    where: {
+      OR: [
+        { providerId },
+        { email: email || '' },
+      ],
+    },
+  });
+  
+  if (user) {
+    // User đã tồn tại — cập nhật thông tin
+    user = await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        fullName,
+        avatarUrl,
+        lastLoginAt: new Date(),
+      },
+    });
+  } else {
+    // User mới — tạo tài khoản với role 'tenant'
+    user = await prisma.user.create({
+      data: {
+        provider,
+        providerId,
+        email,
+        fullName,
+        avatarUrl,
+        role: 'tenant',  // Mặc định là tenant
+        lastLoginAt: new Date(),
+      },
+    });
+    
+    // Tạo tenant profile
+    await prisma.tenantProfile.create({
+      data: { userId: user.id },
+    });
+  }
+  
+  // Tạo JWT token
+  const token = jwt.sign(
+    { userId: user.id, role: user.role },
+    process.env.JWT_SECRET,
+    { expiresIn: '7d' }
+  );
+  
+  res.json({ token, user });
+});
+```
+
+---
+
+## 🎯 PHẦN 8: KẾT LUẬN
+
+### ✅ Những gì ĐÃ TỐI ƯU:
+
+1. **OAuth (Facebook + Google)** cho tenant — giảm ma sát đăng ký, phù hợp UX Việt Nam
+2. **Xóa chat trong app** — thay bằng contact buttons (Zalo, Messenger, Phone), đơn giản hóa MVP
+3. **Xóa toggle vai trò** — role cố định, chỉ đổi khi đăng xuất/tạo tài khoản mới
+4. **OCR hóa đơn (Pro)** — chụp ảnh → Tesseract.js → tự động tính tiền, **killer feature**
+5. **Nhập tay (Free)** — phân biệt rõ Free vs Pro
+
+### ⚠️ Những gì CẦN LƯU Ý:
+
+1. **OCR độ chính xác** — luôn yêu cầu landlord xác nhận trước khi lưu
+2. **Email trùng OAuth** — cần xử lý conflict khi đăng ký email đã có OAuth
+3. **Contact tracking** — track action nhưng không đọc nội dung tin nhắn
+4. **Landlord verification** — cần xác thực CCCD để tránh lừa đảo
+5. **Fallback OAuth** — nếu Facebook/Google login fails → email/password
+
+### 📌 BƯỚC TIẾP THEO:
+
+1. **Xác nhận mô hình định giá** (Free/Pro/Business)
+2. **Setup Facebook App + Google Cloud Console** (OAuth credentials)
+3. **Setup database schema** (PostgreSQL + Prisma)
+4. **Bắt đầu Giai đoạn 1** (OAuth + Auth + Subscription)
+
+---
+
+**Bạn có muốn tôi triển khai chi tiết code cho bất kỳ phần nào không?** Tôi có thể cung cấp:
+- Database schema đầy đủ (Prisma)
+- OAuth flow (Facebook + Google)
+- OCR pipeline (Tesseract.js)
+- Contact tracking system
+- Subscription billing logic

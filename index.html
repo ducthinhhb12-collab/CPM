@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>An Gia Smart Home 3D — CPM</title>
+    <link rel="manifest" href="./manifest.json" />
+    <meta name="theme-color" content="#D4A853" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="An Gia 3D" />
+    <meta
+      name="description"
+      content="An Gia Smart Home 3D (CPM) — Nền tảng quản lý tòa nhà & nhà trọ 3D đa người thuê (Multi-tenant), tính hóa đơn điện nước OCR, giao diện Trắng & Dark mode."
+    />
+    <meta property="og:title" content="An Gia Smart Home 3D — CPM" />
+    <meta
+      property="og:description"
+      content="Quản lý 20–1.000 phòng với mô hình 3D, hóa đơn điện nước OCR, dữ liệu cách ly Multi-tenant RLS và thanh toán online."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('darkMode');
+          var isDark =
+            saved !== null
+              ? saved === 'true'
+              : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          if (isDark) {
+            document.documentElement.classList.add('dark');
+          } else {
+            document.documentElement.classList.remove('dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-white dark:bg-[#0F172A] text-[#0F172A] dark:text-[#F8FAFC] antialiased selection:bg-[#D4A853]/30 selection:text-[#0F172A] dark:selection:text-[#F4D58D] transition-colors duration-200">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

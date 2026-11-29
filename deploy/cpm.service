@@ -1,0 +1,42 @@
+[Unit]
+Description=CPM (Convenient Professional Management) Rust/Leptos Web & API Server
+Documentation=https://github.com/cpm-platform/cpm
+After=network-online.target postgresql.service
+Wants=network-online.target postgresql.service
+
+[Service]
+Type=simple
+User=cpm
+Group=cpm
+WorkingDirectory=/opt/cpm
+Environment=RUST_LOG=cpm=info,tower_http=info
+Environment=PORT=3000
+Environment=LEPTOS_SITE_ROOT=/opt/cpm/site
+Environment=LEPTOS_SITE_ADDR=0.0.0.0:3000
+EnvironmentFile=-/etc/cpm/cpm.env
+ExecStart=/opt/cpm/bin/cpm
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=always
+RestartSec=3
+StartLimitIntervalSec=60
+StartLimitBurst=5
+WatchdogSec=30
+LimitNOFILE=65536
+
+# systemd Sandbox & Security Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictRealtime=true
+ReadWritePaths=/var/lib/cpm/backups /var/log/cpm
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=cpm
+
+[Install]
+WantedBy=multi-user.target

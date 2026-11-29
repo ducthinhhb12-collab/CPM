@@ -1,0 +1,61 @@
+[package]
+name = "cpm"
+version = "1.0.0"
+edition = "2021"
+description = "CPM (Convenient Professional Management) — Rust/Leptos full-stack platform with PostgreSQL REST API, real-time backup listeners, and minimalist Ponytail UI components"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "cpm"
+path = "src/main.rs"
+
+[dependencies]
+axum = { version = "0.7", features = ["macros", "ws"], optional = true }
+tokio = { version = "1", features = ["full"], optional = true }
+sqlx = { version = "0.8", features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "chrono"], optional = true }
+tower-http = { version = "0.6", features = ["cors", "trace", "fs", "compression-gzip"], optional = true }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"], optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+leptos = { version = "0.7" }
+leptos_meta = { version = "0.7" }
+leptos_router = { version = "0.7" }
+leptos_axum = { version = "0.7", optional = true }
+wasm-bindgen = { version = "0.2", optional = true }
+console_error_panic_hook = { version = "0.1", optional = true }
+
+[features]
+default = ["ssr"]
+hydrate = [
+    "leptos/hydrate",
+    "dep:wasm-bindgen",
+    "dep:console_error_panic_hook",
+]
+ssr = [
+    "dep:axum",
+    "dep:tokio",
+    "dep:sqlx",
+    "dep:tower-http",
+    "dep:tracing-subscriber",
+    "dep:leptos_axum",
+    "leptos/ssr",
+    "leptos_meta/ssr",
+    "leptos_router/ssr",
+]
+
+[package.metadata.leptos]
+output-name = "cpm"
+site-root = "target/site"
+site-pkg-dir = "pkg"
+style-file = "style/cpm-minimal.css"
+site-addr = "0.0.0.0:3000"
+reload-port = 3001
+bin-features = ["ssr"]
+bin-default-features = false
+lib-features = ["hydrate"]
+lib-default-features = false

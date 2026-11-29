@@ -1,0 +1,141 @@
+name: CPM CI/CD Pipeline
+
+on:
+  push:
+    branches: [main, release/*]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: cpm-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  WEB_IMAGE: ghcr.io/${{ github.repository }}-web
+  RUST_IMAGE: ghcr.io/${{ github.repository }}-rust
+
+jobs:
+  verify-web-and-rules:
+    name: Typecheck, Unit Tests & Web Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npx eslint firestore.rules
+      - run: npx tsx --test src/utils/*.test.ts
+      - run: npm run build:all
+
+  verify-rust-leptos:
+    name: Rust/Leptos Format, Clippy, Tests & PostgreSQL Check
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: cpm_test
+          POSTGRES_USER: cpm_admin
+          POSTGRES_PASSWORD: cpm_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U cpm_admin -d cpm_test"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    defaults:
+      run:
+        working-directory: infra/rust-leptos
+    env:
+      DATABASE_URL: postgres://cpm_admin:cpm_test_password@127.0.0.1:5432/cpm_test
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: infra/rust-leptos -> target
+      - name: Initialize PostgreSQL Schema & Real-Time Backup Triggers
+        working-directory: .
+        run: |
+          sudo apt-get update && sudo apt-get install -y postgresql-client
+          PGPASSWORD=cpm_test_password psql -h 127.0.0.1 -U cpm_admin -d cpm_test -f infra/postgres/init.sql
+      - name: Run Rust Unit Tests (SSR + Billing Engine)
+        run: cargo test --features ssr
+      - name: Run Clippy Static Analysis
+        run: cargo clippy --features ssr -- -D warnings
+      - name: Build Production Binary
+        run: cargo build --release --features ssr
+
+  build-and-push-images:
+    name: Build & Push Production Docker Images
+    needs: [verify-web-and-rules, verify-rust-leptos]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: env.GITHUB_TOKEN != ''
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build & Push CPM Web Image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: ${{ secrets.DEPLOY_ENABLED == 'true' }}
+          tags: |
+            ${{ env.WEB_IMAGE }}:${{ github.sha }}
+            ${{ env.WEB_IMAGE }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Build & Push CPM Rust/Leptos API Image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./infra/rust-leptos
+          file: ./infra/rust-leptos/Dockerfile.rust
+          push: ${{ secrets.DEPLOY_ENABLED == 'true' }}
+          tags: |
+            ${{ env.RUST_IMAGE }}:${{ github.sha }}
+            ${{ env.RUST_IMAGE }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy-production:
+    name: Production Rollout (systemd + Docker + Health Check)
+    needs: [build-and-push-images]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && secrets.PROD_SSH_HOST != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy via SSH & Reload systemd Units
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.PROD_SSH_HOST }}
+          username: ${{ secrets.PROD_SSH_USER }}
+          key: ${{ secrets.PROD_SSH_KEY }}
+          script: |
+            set -e
+            cd /opt/cpm
+            git pull --ff-only origin main
+            docker compose pull
+            docker compose up -d --remove-orphans
+            sudo cp deploy/cpm.service deploy/cpm-backup.service /etc/systemd/system/
+            sudo systemctl daemon-reload
+            sudo systemctl enable --now cpm-backup.service
+            curl -fsS http://127.0.0.1:8080/api/health

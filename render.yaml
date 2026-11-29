@@ -1,0 +1,25 @@
+# Render Blueprint — An Gia Smart Home 3D (Free Cloud Web Service, Singapore)
+# Deploy 1-click via https://dashboard.render.com/blueprints
+services:
+  - type: web
+    name: an-gia-smarthome-3d
+    runtime: node
+    region: singapore
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build:all
+    startCommand: npm run start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CORS_ORIGIN
+        value: "*"
+      - key: DATABASE_URL
+        sync: false
+      - key: VITE_API_URL
+        value: ""

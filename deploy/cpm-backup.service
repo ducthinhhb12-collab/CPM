@@ -1,0 +1,29 @@
+[Unit]
+Description=CPM PostgreSQL Real-Time WAL & Snapshot Backup Daemon
+After=network-online.target postgresql.service cpm.service
+Requires=postgresql.service
+
+[Service]
+Type=simple
+User=postgres
+Group=postgres
+WorkingDirectory=/var/lib/cpm
+EnvironmentFile=-/etc/cpm/backup.env
+ExecStart=/opt/cpm/scripts/realtime-backup.sh
+Restart=always
+RestartSec=5
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=6
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/cpm/backups /var/lib/postgresql/wal_archive
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=cpm-backup
+
+[Install]
+WantedBy=multi-user.target

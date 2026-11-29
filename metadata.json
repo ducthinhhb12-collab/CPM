@@ -1,0 +1,6 @@
+{
+  "name": "CPM — Convenient Professional Management",
+  "description": "Nền tảng quản lý tòa nhà & Smart Home 3D chuyên nghiệp với đồng bộ thời gian thực, tự động sao lưu đám mây, tính hóa đơn điện nước, Zalo tích hợp và kiến trúc triển khai sẵn sàng.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

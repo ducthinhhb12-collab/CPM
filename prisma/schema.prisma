@@ -1,0 +1,237 @@
+// An Gia Smart Home 3D (CPM) — Multi-Tenant PostgreSQL + Prisma Schema
+// Shared Schema + tenant_id + PostgreSQL Row Level Security (RLS)
+// Composite indexes optimized for Business tier (up to 1,000 rooms per tenant)
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// === USER (Immutable role: tenant | landlord) ===
+model User {
+  id              String         @id @default(uuid())
+  email           String?        @unique
+  passwordHash    String?
+  role            String         // 'tenant' | 'landlord'
+  fullName        String
+  phone           String?
+  avatarUrl       String?
+  provider        String         // 'email' | 'facebook' | 'google'
+  providerId      String         @unique
+  cccdVerified    Boolean        @default(false)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  lastLoginAt     DateTime       @default(now())
+
+  landlordTenant  Tenant?
+  tenantProfile   TenantProfile?
+
+  @@index([providerId])
+  @@index([email])
+  @@index([role])
+}
+
+// === TENANT (Mỗi Landlord là 1 isolated tenant namespace) ===
+model Tenant {
+  id              String           @id @default(uuid())
+  userId          String           @unique
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  buildingName    String           @default("An Gia Residence")
+  buildingAddress String?
+  subscription    Subscription?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  rooms           Room[]
+  tenants         TenantProfile[]
+  invoices        Invoice[]
+  utilityReadings UtilityReading[]
+  contactLogs     ContactLog[]
+
+  @@index([userId])
+}
+
+// === ROOM (Mỗi room thuộc 1 Landlord Tenant — tối ưu index cho 1.000 phòng) ===
+model Room {
+  id              String           @id @default(uuid())
+  tenantId        String           // Landlord tenant_id (RLS enforced)
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  buildingName    String?
+  address         String
+  coordinates     Json?            // { lat, lng }
+  floor           Int
+  roomNumber      String
+  name            String
+  type            String           // phong_tro | van_phong | kho | chung_cu
+  area            Float
+  monthlyRent     Float
+  electricityRate Float            @default(3500)
+  waterRate       Float            @default(22000)
+  status          String           // trong | da_thue | bao_tri | dat_coc
+  amenities       String[]
+  photos          String[]
+  pin3D           Json?
+  devices         String[]
+  isPublished     Boolean          @default(false)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  tenantProfiles  TenantProfile[]
+  invoices        Invoice[]
+  utilityReadings UtilityReading[]
+  contactLogs     ContactLog[]
+
+  @@unique([tenantId, roomNumber])
+  @@index([tenantId])
+  @@index([tenantId, floor, status])
+  @@index([tenantId, createdAt(sort: Desc)])
+  @@index([isPublished, status])
+}
+
+// === TENANT PROFILE (Khách thuê thuộc 1 Landlord Tenant) ===
+model TenantProfile {
+  id                   String       @id @default(uuid())
+  landlordTenantId     String       // Landlord tenant_id (RLS enforced)
+  landlord             Tenant       @relation(fields: [landlordTenantId], references: [id], onDelete: Cascade)
+
+  userId               String?      @unique
+  user                 User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  fullName             String
+  phone                String
+  email                String?
+  cccd                 String?
+  dateOfBirth          DateTime?
+  gender               String?
+  workplaceAddress     String?
+  workplaceCoordinates Json?
+  moveInDate           DateTime
+  moveOutDate          DateTime?
+  status               String       // dang_thue | da_chuyen_di | dat_coc
+  zaloUserId           String?
+  notes                String?
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+
+  roomId               String?
+  room                 Room?        @relation(fields: [roomId], references: [id], onDelete: SetNull)
+  invoices             Invoice[]
+  contactLogs          ContactLog[]
+
+  @@index([landlordTenantId])
+  @@index([landlordTenantId, status])
+  @@index([userId])
+  @@index([roomId])
+}
+
+// === INVOICE ===
+model Invoice {
+  id              String        @id @default(uuid())
+  tenantId        String        // Landlord tenant_id (RLS enforced)
+  tenant          Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  roomId          String
+  room            Room          @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  tenantProfileId String?
+  tenantProfile   TenantProfile? @relation(fields: [tenantProfileId], references: [id], onDelete: SetNull)
+
+  period          String        // YYYY-MM
+  type            String        @default("tong_hop") // dien | nuoc | phong | dich_vu | tong_hop
+  items           Json          // InvoiceLineItem[]
+  totalAmount     Float
+  paidAmount      Float         @default(0)
+  status          String        // chua_thanh_toan | da_thanh_toan | qua_han
+  dueDate         DateTime
+  paidDate        DateTime?
+  zaloSentAt      DateTime?
+  zaloDeliveredAt DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@index([tenantId])
+  @@index([tenantId, period, status])
+  @@index([roomId])
+  @@index([tenantProfileId])
+}
+
+// === UTILITY READING (Free: manual | Pro/Business: OCR) ===
+model UtilityReading {
+  id              String   @id @default(uuid())
+  tenantId        String   // Landlord tenant_id (RLS enforced)
+  tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  roomId          String
+  room            Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  period          String   // YYYY-MM
+  type            String   // electricity | water
+  previousReading Float
+  currentReading  Float
+  readingMethod   String   // manual | ocr
+  ocrImageUrl     String?
+  ocrRawText      String?
+  ocrConfidence   Float?
+  verified        Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([tenantId])
+  @@index([tenantId, roomId, period])
+}
+
+// === SUBSCRIPTION PLAN (Free: 20 | Pro: 100 | Business: 1000 rooms) ===
+model SubscriptionPlan {
+  id            String         @id @default(uuid())
+  name          String         @unique // free | pro | business
+  price         Float          // VND/tháng: 0 | 120000 | 500000
+  maxRooms      Int            // 20 | 100 | 1000
+  maxTenants    Int            // 50 | -1 (unlimited) | -1 (unlimited)
+  features      String[]
+  trialDays     Int            @default(30)
+  createdAt     DateTime       @default(now())
+
+  subscriptions Subscription[]
+}
+
+// === SUBSCRIPTION ===
+model Subscription {
+  id                    String           @id @default(uuid())
+  tenantId              String           @unique
+  tenant                Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  planId                String
+  plan                  SubscriptionPlan @relation(fields: [planId], references: [id])
+  status                String           // trial | active | expired | cancelled
+  trialStartDate        DateTime
+  trialEndDate          DateTime
+  subscriptionStartDate DateTime?
+  subscriptionEndDate   DateTime?
+  nextBillingDate       DateTime?
+  paymentMethod         String?          // momo | zalopay | bank_transfer | card
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+
+  @@index([tenantId])
+  @@index([status])
+}
+
+// === CONTACT LOG (Zalo / Facebook Messenger / Phone tracking — no message body stored) ===
+model ContactLog {
+  id              String         @id @default(uuid())
+  tenantId        String         // Landlord tenant_id (RLS enforced)
+  tenant          Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  tenantProfileId String?
+  tenantProfile   TenantProfile? @relation(fields: [tenantProfileId], references: [id], onDelete: SetNull)
+  roomId          String
+  room            Room           @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  method          String         // zalo | facebook_messenger | phone_call
+  timestamp       DateTime       @default(now())
+
+  @@index([tenantId])
+  @@index([tenantId, timestamp(sort: Desc)])
+  @@index([roomId])
+}

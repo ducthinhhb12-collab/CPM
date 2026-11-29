@@ -1,0 +1,95 @@
+services:
+  cpm-web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: cpm-web
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - VITE_API_URL=${VITE_API_URL:-/api}
+    depends_on:
+      cpm-rust-api:
+        condition: service_healthy
+    networks:
+      - cpm-net
+
+  cpm-rust-api:
+    build:
+      context: ./infra/rust-leptos
+      dockerfile: Dockerfile.rust
+    container_name: cpm-rust-api
+    restart: unless-stopped
+    ports:
+      - "8080:3000"
+    environment:
+      - RUST_LOG=cpm=info,tower_http=info
+      - PORT=3000
+      - DATABASE_URL=postgres://${POSTGRES_USER:-cpm_admin}:${POSTGRES_PASSWORD:-change_me}@cpm-postgres:5432/${POSTGRES_DB:-cpm_prod}
+    depends_on:
+      cpm-postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - cpm-net
+
+  cpm-postgres:
+    image: postgres:16-alpine
+    container_name: cpm-postgres
+    restart: unless-stopped
+    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-cpm_prod}
+      POSTGRES_USER: ${POSTGRES_USER:-cpm_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me}
+    volumes:
+      - cpm_pg_data:/var/lib/postgresql/data
+      - cpm_wal_archive:/var/lib/postgresql/wal_archive
+      - ./infra/postgres/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cpm_admin} -d ${POSTGRES_DB:-cpm_prod}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - cpm-net
+
+  cpm-realtime-backup:
+    image: postgres:16-alpine
+    container_name: cpm-realtime-backup
+    restart: unless-stopped
+    depends_on:
+      cpm-postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: cpm-postgres
+      PGUSER: ${POSTGRES_USER:-cpm_admin}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-change_me}
+      PGDATABASE: ${POSTGRES_DB:-cpm_prod}
+      BASE_INTERVAL_SEC: ${BACKUP_INTERVAL_SEC:-300}
+      RETENTION_COUNT: ${BACKUP_RETENTION_COUNT:-48}
+      BACKUP_S3_URI: ${BACKUP_S3_URI:-}
+    volumes:
+      - cpm_backups:/backups
+      - cpm_wal_archive:/wal_archive:ro
+      - ./infra/postgres/realtime-backup.sh:/usr/local/bin/realtime-backup.sh:ro
+    entrypoint: ["sh", "/usr/local/bin/realtime-backup.sh"]
+    networks:
+      - cpm-net
+
+volumes:
+  cpm_pg_data:
+  cpm_wal_archive:
+  cpm_backups:
+
+networks:
+  cpm-net:
+    driver: bridge

@@ -1,0 +1,220 @@
+/* An Gia Smart Home 3D (CPM) — Minimalist Ponytail UI Tokens (White Light + Dark Mode) */
+:root {
+  --pt-bg: #ffffff;
+  --pt-surface: #f8fafc;
+  --pt-surface-elevated: #f1f5f9;
+  --pt-sidebar-bg: #f8fafc;
+  --pt-border: #e2e8f0;
+  --pt-text: #0f172a;
+  --pt-text-muted: #475569;
+  --pt-accent: #d4a853;
+  --pt-accent-ink: #0f172a;
+  --pt-success: #10b981;
+  --pt-warning: #f59e0b;
+  --pt-critical: #ef4444;
+  --pt-radius: 12px;
+  --pt-font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --pt-font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+.dark {
+  --pt-bg: #0f172a;
+  --pt-surface: #1e293b;
+  --pt-surface-elevated: #334155;
+  --pt-sidebar-bg: #0f172a;
+  --pt-border: #334155;
+  --pt-text: #f8fafc;
+  --pt-text-muted: #cbd5e1;
+  --pt-accent: #d4a853;
+  --pt-accent-ink: #0f172a;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--pt-bg);
+  color: var(--pt-text);
+  font-family: var(--pt-font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+.pt-shell {
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  min-height: 100vh;
+}
+
+.pt-sidebar {
+  background: var(--pt-sidebar-bg);
+  border-right: 1px solid var(--pt-border);
+  padding: 20px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.pt-brand {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 8px;
+}
+
+.pt-brand-mark {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.pt-brand-sub {
+  font-size: 11px;
+  color: var(--pt-text-muted);
+}
+
+.pt-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pt-nav-link {
+  color: var(--pt-text-muted);
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 9px 12px;
+  border-radius: 8px;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.pt-nav-link:hover,
+.pt-nav-link[aria-current="page"] {
+  background: rgba(212, 168, 83, 0.14);
+  color: var(--pt-text);
+}
+
+.pt-main {
+  padding: 28px 32px;
+  max-width: 1280px;
+  width: 100%;
+}
+
+.pt-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.pt-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.pt-subtitle {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--pt-text-muted);
+}
+
+.pt-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px;
+}
+
+.pt-card,
+.pt-metric {
+  background: var(--pt-surface);
+  border: 1px solid var(--pt-border);
+  border-radius: var(--pt-radius);
+}
+
+.pt-metric {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pt-metric-label {
+  font-size: 12px;
+  color: var(--pt-text-muted);
+}
+
+.pt-metric-value {
+  font-family: var(--pt-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 24px;
+  font-weight: 600;
+}
+
+.pt-metric-detail {
+  font-size: 11px;
+  color: var(--pt-text-muted);
+}
+
+.pt-card-head {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--pt-border);
+}
+
+.pt-card-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.pt-card-body {
+  padding: 18px;
+}
+
+.pt-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.pt-status {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pt-tone-neutral { color: var(--pt-text); }
+.pt-tone-accent { color: var(--pt-accent); }
+.pt-tone-success { color: var(--pt-success); }
+.pt-tone-warning { color: var(--pt-warning); }
+.pt-tone-critical { color: var(--pt-critical); }
+
+.pt-btn {
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 140ms ease, background-color 140ms ease;
+}
+
+.pt-btn-primary {
+  background: var(--pt-accent);
+  color: var(--pt-accent-ink);
+}
+
+.pt-btn-ghost {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: var(--pt-border);
+  color: var(--pt-text);
+}
+
+.pt-btn-danger {
+  background: rgba(251, 113, 133, 0.16);
+  border-color: rgba(251, 113, 133, 0.35);
+  color: var(--pt-critical);
+}

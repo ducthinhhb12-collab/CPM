@@ -1,0 +1,1046 @@
+# 🏗️ KẾ HOẠCH PHẦN MỀM: AN GIA SMART HOME 3D
+### Nền tảng Quản lý Tòa nhà & Smart Home với Trực quan hóa 3D
+
+> **Ngày lập kế hoạch:** 29/11/2026
+> **Mô hình tham chiếu:** Facebook (microservices, event-driven, social graph) + Property Management SaaS (AppFolio, Buildium, DoorLoop)
+> **Công nghệ cốt lõi:** Three.js + IndexedDB + Zalo OA/ZNS + BroadcastChannel
+
+---
+
+## 📐 PHẦN 1: KIẾN TRÚC TỔNG THỂ
+
+### 1.1. Triết lý Kiến trúc — Học từ Facebook
+
+Facebook đã tiến hóa từ **monolith** → **service-oriented architecture** → **microservices** để xử lý hàng tỷ giao dịch , . Bài học quan trọng:
+
+| Nguyên tắc Facebook | Áp dụng vào An Gia Smart Home |
+|---|---|
+| **Read-heavy optimization** — Social platforms đọc nhiều hơn ghi  | Ứng dụng quản lý tòa nhà cũng đọc nhiều (xem trạng thái phòng, hóa đơn, lịch sử) → cache aggressively |
+| **Event-driven communication** — Observer pattern cho likes, comments, friend requests  | Event Bus trung tâm cho: thay đổi trạng thái phòng, hóa đơn mới, tin nhắn Zalo, cảnh báo thiết bị |
+| **Graph-based data model** — Facebook dùng social graph với nodes và edges  | Xây dựng "Building Graph": Phòng → Khách thuê → Hóa đơn → Thiết bị → Tin nhắn |
+| **BFF (Backend for Frontend)** — Mỗi frontend có backend riêng  | Web BFF cho giao diện 3D, Mobile BFF cho app tenant, Admin BFF cho dashboard quản lý |
+| **GraphQL** — Query language linh hoạt, giảm số lượng request  | Dùng GraphQL hoặc REST với field selection cho các query phức tạp |
+
+### 1.2. Kiến trúc Phân tầng (Layered Architecture)
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                    PRESENTATION LAYER                        │
+│  ┌─────────────┐  ┌─────────────┐  ┌─────────────────────┐  │
+│  │ 3D Canvas   │  │ 2D Dashboard│  │  Mobile App (PWA)   │  │
+│  │ (Three.js)  │  │ (React/Vue) │  │  (React Native)     │  │
+│  └─────────────┘  └─────────────┘  └─────────────────────┘  │
+├─────────────────────────────────────────────────────────────┤
+│                   APPLICATION LAYER (BFF)                    │
+│  ┌─────────────┐  ┌─────────────┐  ┌─────────────────────┐  │
+│  │  Web BFF    │  │ Mobile BFF  │  │   Admin BFF         │  │
+│  │ (Aggregator)│  │ (Aggregator)│  │  (Aggregator)       │  │
+│  └─────────────┘  └─────────────┘  └─────────────────────┘  │
+├─────────────────────────────────────────────────────────────┤
+│                 DOMAIN / SERVICE LAYER                       │
+│  ┌──────────┐ ┌──────────┐ ┌──────────┐ ┌────────────────┐  │
+│  │ Room     │ │ Tenant   │ │ Invoice  │ │ Notification   │  │
+│  │ Service  │ │ Service  │ │ Service  │ │ Service (Zalo) │  │
+│  └──────────┘ └──────────┘ └──────────┘ └────────────────┘  │
+│  ┌──────────┐ ┌──────────┐ ┌──────────┐ ┌────────────────┐  │
+│  │ Device   │ │ Chat     │ │ Maintenance│ │ 3D Model      │  │
+│  │ Service  │ │ Service  │ │ Service   │ │  Service       │  │
+│  └──────────┘ └──────────┘ └──────────┘ └────────────────┘  │
+├─────────────────────────────────────────────────────────────┤
+│                   DATA LAYER                                 │
+│  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌────────────┐   │
+│  │IndexedDB │  │localStorage│ │  SQLite  │  │  S3/Blob   │   │
+│  │(Browser) │  │ (Browser) │  │ (Server) │  │  Storage   │   │
+│  └──────────┘  └──────────┘  └──────────┘  └────────────┘   │
+└─────────────────────────────────────────────────────────────┘
+```
+
+Kiến trúc phân tầng 3 lớp (Presentation → Application → Data) là mô hình được khuyến nghị cho các hệ thống web-based property management .
+
+### 1.3. Mô hình Microservices (cho phiên bản Server-side)
+
+Khi mở rộng sang server, áp dụng microservices architecture , :
+
+| Service | Trách nhiệm | Database |
+|---|---|---|
+| **User Service** | Authentication, authorization, roles (Admin, Quản lý, Khách thuê) | PostgreSQL (MySQL) + Redis cache |
+| **Room Service** | CRUD phòng, ghim 3D, trạng thái phòng | PostgreSQL |
+| **Tenant Service** | Hồ sơ khách thuê, hợp đồng, move-in/move-out | PostgreSQL |
+| **Invoice Service** | Tính toán hóa đơn, ledger, thanh toán | PostgreSQL (double-entry accounting) |
+| **Notification Service** | Zalo OA/ZNS, smart notifications, scheduling | PostgreSQL + Redis queue |
+| **Chat Service** | Tin nhắn 1-1, broadcast, file attachments | MongoDB + Redis (real-time) |
+| **Device Service** | Trạng thái thiết bị thông minh, automation rules | PostgreSQL + MQTT |
+| **3D Model Service** | Upload, lưu trữ, versioning GLB files | S3/Blob storage + PostgreSQL metadata |
+| **Maintenance Service** | Phiếu bảo trì, work orders, vendor dispatch | PostgreSQL |
+
+**Event Bus giữa các services:** RabbitMQ hoặc Redis Pub/Sub 
+
+---
+
+## 🔧 PHẦN 2: CÔNG NGHỆ STACK CHI TIẾT
+
+### 2.1. Frontend — Three.js + Modern Framework
+
+```
+┌─────────────────────────────────────────────────────┐
+│              FRONTEND STACK                          │
+├─────────────────────────────────────────────────────┤
+│ 3D Engine:     Three.js (r160+)                     │
+│ 3D Controls:   OrbitControls + camera-controls      │
+│ Model Loader:  GLTFLoader + DRACOLoader             │
+│ UI Framework:  React.js (v19) hoặc Vue.js 3         │
+│ State Mgmt:    Zustand (lightweight) hoặc Pinia     │
+│ Styling:       Tailwind CSS + CSS Variables         │
+│ Build Tool:    Vite (fast HMR)                      │
+│ PWA:           Workbox (offline support)            │
+│ Testing:       Vitest + Playwright                  │
+└─────────────────────────────────────────────────────┘
+```
+
+**Lý do chọn Three.js:**
+- Three.js là thư viện mã nguồn mở, abstract WebGL complexity, hỗ trợ scene-graph-based API 
+- 95% web-based 3D experiences dùng Three.js 
+- Hỗ trợ chính thức GLTFLoader, Raycaster, WebGLRenderer 
+- Built entirely on WebGL, supported by all modern browsers 
+
+**Alternative:** React Three Fiber (R3F) nếu dùng React — cho phép build 3D app với component patterns quen thuộc, reactivity, context, suspense, error boundaries 
+
+### 2.2. Backend (khi mở rộng server)
+
+```
+┌─────────────────────────────────────────────────────┐
+│              BACKEND STACK                           │
+├─────────────────────────────────────────────────────┤
+│ Language:      Node.js (TypeScript) hoặc Python      │
+│ Framework:     Express.js / FastAPI                  │
+│ API Style:     REST + GraphQL (Apollo)               │
+│ Auth:          JWT + OAuth 2.0 (Zalo OAuth v4)       │
+│ Database:      PostgreSQL (primary) + MongoDB (chat) │
+│ Cache:         Redis (session, query cache)          │
+│ Queue:         Redis Bull hoặc RabbitMQ              │
+│ File Storage:  AWS S3 / MinIO (GLB files)            │
+│ Real-time:     WebSocket (Socket.io)                 │
+│ Container:     Docker + Docker Compose               │
+│ Deploy:        AWS / Azure / GCP                     │
+└─────────────────────────────────────────────────────┘
+```
+
+### 2.3. Client-side Storage
+
+| Storage | Mục đích | Giới hạn |
+|---|---|---|
+| **localStorage** | UI state, config, preferences, Zalo rules | ~5MB, synchronous |
+| **IndexedDB** | GLB files (Blob), chat history, logs | Hàng GB, asynchronous |
+| **BroadcastChannel** | Cross-tab sync (real-time) | Không lưu trữ, chỉ messaging |
+| **Cache API** | Static assets, GLB caching | Tùy browser |
+
+---
+
+## 📊 PHẦN 3: MÔ HÌNH DỮ LIỆU (DATA MODEL)
+
+### 3.1. Building Graph — Lấy cảm hứng từ Facebook Social Graph
+
+Facebook lưu dữ liệu trong social graph với **nodes** (entities) và **edges** (relationships), chỉ dùng 2 bảng: object table và association table . Áp dụng vào An Gia:
+
+```
+┌──────────────────────────────────────────────────────────┐
+│                    BUILDING GRAPH                        │
+│                                                          │
+│  ┌─────────┐    owns    ┌──────────┐    rents    ┌──────┐│
+│  │ Building│───────────│  Room    │────────────│Tenant ││
+│  └─────────┘            └──────────┘             └──────┘│
+│       │                      │                            │
+│  contains              has_devices                    sends│
+│       │                      │                            │
+│  ┌─────────┐    monitors  ┌──────────┐   notifies  ┌──────┐│
+│  │  Floor  │─────────────│  Device  │────────────│Zalo  ││
+│  └─────────┘              └──────────┘             └──────┘│
+│       │                                                    │
+│  generates                                             sends│
+│       │                                                    │
+│  ┌─────────┐    contains  ┌──────────┐              ┌──────┐│
+│  │ Invoice │─────────────│  LineItem│              │Chat  ││
+│  └─────────┘              └──────────┘              └──────┘│
+└──────────────────────────────────────────────────────────┘
+```
+
+### 3.2. Schema chi tiết (TypeScript interfaces)
+
+```typescript
+// === CORE ENTITIES ===
+
+interface Building {
+  id: string;
+  name: string;
+  address: string;
+  floors: number;
+  roomsPerFloor: number;
+  modelUrl?: string;        // IndexedDB key for GLB
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+interface Room {
+  id: string;
+  buildingId: string;
+  floor: number;
+  roomNumber: string;
+  name: string;
+  type: 'phong_tro' | 'van_phong' | 'kho' | 'chung_cu';
+  area: number;             // m²
+  status: 'trong' | 'da_thue' | 'bao_tri' | 'dat_coc';
+  pin3D?: {
+    position: { x: number; y: number; z: number };
+    rotation: { x: number; y: number; z: number };
+    scale: number;
+  };
+  tenantId?: string;
+  devices: string[];        // Device IDs
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+interface Tenant {
+  id: string;
+  fullName: string;
+  phone: string;            // E.164 format: +84xxxxxxxxx
+  email?: string;
+  cccd?: string;
+  moveInDate: Date;
+  moveOutDate?: Date;
+  roomId: string;
+  status: 'dang_thue' | 'da_chuyen_di' | 'dat_coc';
+  zaloUserId?: string;      // Zalo UID nếu đã follow OA
+  notes?: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+interface Invoice {
+  id: string;
+  roomId: string;
+  tenantId: string;
+  period: string;           // YYYY-MM
+  type: 'dien' | 'nuoc' | 'phong' | 'dich_vu' | 'tong_hop';
+  items: InvoiceLineItem[];
+  totalAmount: number;
+  paidAmount: number;
+  status: 'chua_thanh_toan' | 'da_thanh_toan' | 'qua_han';
+  dueDate: Date;
+  paidDate?: Date;
+  zaloSentAt?: Date;
+  zaloDeliveredAt?: Date;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+interface InvoiceLineItem {
+  name: string;
+  quantity: number;
+  unit: string;
+  unitPrice: number;
+  total: number;
+  notes?: string;
+}
+
+interface Device {
+  id: string;
+  roomId: string;
+  name: string;
+  type: 'den' | 'dieu_hoa' | 'quat' | 'camera' | 'khoa' | 'cua' | 'cam_bien';
+  status: 'on' | 'off' | 'warning' | 'error';
+  meshName: string;         // Tên mesh trong GLB để mapping
+  lastSeen: Date;
+  metadata?: Record<string, any>;
+}
+
+interface ChatMessage {
+  id: string;
+  roomId?: string;
+  senderId: string;
+  type: 'text' | 'image' | 'file' | 'system';
+  content: string;
+  timestamp: Date;
+  readBy: string[];         // Tenant IDs đã đọc
+}
+
+interface MaintenanceTicket {
+  id: string;
+  roomId: string;
+  tenantId: string;
+  title: string;
+  description: string;
+  priority: 'thap' | 'trung_binh' | 'cao' | 'khẩn_cap';
+  status: 'mo' | 'dang_xu_ly' | 'cho_vat_tu' | 'hoan_thanh' | 'dong';
+  assignedTo?: string;      // Vendor/Technician ID
+  createdAt: Date;
+  resolvedAt?: Date;
+  photos: string[];         // IndexedDB keys
+}
+
+// === ZALO ENTITIES ===
+
+interface ZaloRule {
+  id: string;
+  name: string;
+  trigger: 'hoa_don_moi' | 'qua_han' | 'bao_tri' | 'chao_mung' | 'tuy_chinh';
+  conditions: ZaloCondition[];
+  templateId?: string;      // ZNS template ID
+  messageTemplate: string;  // Local template (cho zalo.me)
+  enabled: boolean;
+  createdAt: Date;
+}
+
+interface ZaloCondition {
+  field: string;            // e.g., "invoice.status"
+  operator: 'eq' | 'ne' | 'gt' | 'lt' | 'contains';
+  value: any;
+}
+
+interface ZaloDispatchLog {
+  id: string;
+  ruleId: string;
+  recipientPhone: string;
+  method: 'zalo_me' | 'oa_api' | 'zns';
+  templateId?: string;
+  content: string;
+  status: 'pending' | 'sent' | 'delivered' | 'failed';
+  error?: string;
+  sentAt: Date;
+  deliveredAt?: Date;
+}
+
+// === NOTIFICATION ===
+
+interface SmartNotification {
+  id: string;
+  type: 'info' | 'warning' | 'error' | 'success';
+  title: string;
+  message: string;
+  priority: 1 | 2 | 3;      // 1 = cao nhất
+  source: 'device' | 'invoice' | 'maintenance' | 'system';
+  sourceId?: string;
+  read: boolean;
+  createdAt: Date;
+  expiresAt?: Date;
+}
+```
+
+### 3.3. Mapping Entity → Storage
+
+| Entity | Storage | Lý do |
+|---|---|---|
+| Building, Room, Tenant | localStorage | Nhỏ, truy cập thường xuyên, query đơn giản |
+| GLB/GTLF files | IndexedDB (Blob) | Lớn (10MB+), binary data |
+| Invoice, InvoiceLineItem | localStorage | Structured, query theo kỳ, dưới 5MB |
+| ZaloRule, ZaloTemplate | localStorage | Cấu hình, ít thay đổi |
+| ZaloDispatchLog | IndexedDB | Nhật ký hàng loạt, có thể lớn |
+| ChatMessage | IndexedDB | Lịch sử tin nhắn, có thể lớn |
+| MaintenanceTicket | localStorage | Số lượng ít |
+| SmartNotification | localStorage | Trạng thái UI, ưu tiên |
+| Device state | localStorage + Event Bus | Real-time state, sync qua Event Bus |
+
+---
+
+## 🎯 PHẦN 4: CÁC MODULE CHỨC NĂNG
+
+### 4.1. Module 1: Trực quan hóa 3D (Three.js Core)
+
+**Chức năng chính:**
+- Render mô hình tòa nhà 4 tầng với PBR materials
+- Upload .glb/.gltf tùy chỉnh qua drag-drop
+- Auto-center và normalize tỷ lệ mô hình
+- Camera damping mượt (OrbitControls.enableDamping)
+- Raycasting để ghim phòng lên bề mặt 3D
+- Phản hồi thiết bị thông minh trên mesh (đổi màu/emissive)
+
+**Kiến trúc Three.js (MVC Pattern):**
+
+Áp dụng MVC pattern cho Three.js application :
+
+```
+src/
+├── three/
+│   ├── Model.ts        (Model: data state, không biết về Three.js)
+│   ├── View.ts         (View: tạo meshes, lights, cameras)
+│   ├── Controller.ts   (Controller: xử lý input, update Model)
+│   ├── Scene3D.ts      (Three.js scene setup)
+│   ├── loaders/
+│   │   ├── GLBLoader.ts
+│   │   └── DRACOLoader.ts
+│   └── interactions/
+│       ├── Raycaster.ts
+│       └── RoomPinning.ts
+├── ui/
+│   ├── UIManager.ts
+│   └── components/
+└── services/
+    ├── EventBus.ts
+    └── StorageService.ts
+```
+
+**AppBrain pattern** — Centralized orchestration từ threejs-app-template :
+
+```typescript
+class AppBrain {
+  private threeManager: ThreeManager;
+  private uiManager: UIManager;
+  private servicesManager: ServicesManager;
+
+  constructor() {
+    this.threeManager = new ThreeManager();
+    this.uiManager = new UIManager();
+    this.servicesManager = new ServicesManager();
+    
+    // Centralized data flow
+    this.uiManager.onRoomSelect = (roomId) => {
+      this.threeManager.highlightRoom(roomId);
+      this.servicesManager.loadRoomData(roomId);
+    };
+  }
+}
+```
+
+**DRACOLoader setup** (đề xuất từ đánh giá):
+
+```javascript
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+
+const dracoLoader = new DRACOLoader();
+dracoLoader.setDecoderPath('/libs/draco/');
+const loader = new GLTFLoader();
+loader.setDRACOLoader(dracoLoader);
+```
+
+, 
+
+**GLB compression pipeline:**
+
+```bash
+# Nén GLB bằng gltf-transform (Draco + texture WebP)
+npx gltf-transform input.glb output.glb --compress draco --texture-format webp
+```
+
+
+
+### 4.2. Module 2: Quản lý Phòng & Khách thuê
+
+**Chức năng:**
+- CRUD phòng (tạo, sửa, xóa, xem)
+- Ghim phòng lên mô hình 3D (lưu tọa độ x, y, z)
+- CRUD khách thuê (hồ sơ, CCCD, phone, email)
+- Gán khách thuê vào phòng
+- Move-in / Move-out tracking
+- Trạng thái phòng: trống, đã thuê, bảo trì, đặt cọc
+
+**API Endpoints (REST):**
+
+```
+POST   /api/rooms              - Tạo phòng mới
+GET    /api/rooms              - Danh sách phòng (filter: floor, status)
+GET    /api/rooms/:id          - Chi tiết phòng
+PUT    /api/rooms/:id          - Cập nhật phòng
+DELETE /api/rooms/:id          - Xóa phòng
+POST   /api/rooms/:id/pin      - Ghim phòng 3D (body: position, rotation, scale)
+POST   /api/rooms/:id/tenant   - Gán khách thuê
+DELETE /api/rooms/:id/tenant   - Hủy gán khách thuê
+```
+
+### 4.3. Module 3: Chốt Điện Nước & Tính Hóa đơn
+
+**Chức năng:**
+- Nhập chỉ số điện, nước theo kỳ
+- Tự động tính toán hóa đơn (đơn giá theo bậc thang)
+- Hóa đơn tổng hợp (phòng + điện + nước + dịch vụ)
+- Trạng thái thanh toán: chưa thanh toán, đã thanh toán, quá hạn
+- Late fee tự động
+- Xuất hóa đơn PDF
+
+**Double-entry accounting** — Áp dụng mô hình kế toán kép như các PMS chuyên nghiệp :
+
+```
+Accounts:
+├── Owner Equity (vốn chủ)
+├── Security Deposits (tiền cọc - liability)
+├── Revenue (doanh thu)
+├── Expenses (chi phí)
+└── Cash/Bank (tiền mặt/ngân hàng)
+```
+
+**Tính toán hóa đơn:**
+
+```typescript
+function calculateInvoice(roomId: string, period: string): Invoice {
+  const room = getRoom(roomId);
+  const tenant = getTenant(room.tenantId);
+  
+  // Điện: bậc thang
+  const electricity = calculateElectricity(
+    currentReading, 
+    previousReading,
+    room.electricityRate
+  );
+  
+  // Nước: theo khối
+  const water = calculateWater(
+    currentWaterReading,
+    previousWaterReading,
+    room.waterRate
+  );
+  
+  // Phòng: theo tháng
+  const rent = room.monthlyRent;
+  
+  // Dịch vụ: internet, rác, vệ sinh
+  const services = room.services;
+  
+  return {
+    items: [
+      { name: 'Tiền phòng', quantity: 1, unitPrice: rent, total: rent },
+      { name: 'Điện', quantity: electricity.kWh, unitPrice: electricity.rate, total: electricity.total },
+      { name: 'Nước', quantity: water.m3, unitPrice: water.rate, total: water.total },
+      ...services.map(s => ({ name: s.name, quantity: 1, unitPrice: s.price, total: s.price }))
+    ],
+    totalAmount: rent + electricity.total + water.total + services.reduce((sum, s) => sum + s.price, 0)
+  };
+}
+```
+
+### 4.4. Module 4: Event Bus + BroadcastChannel
+
+**Kiến trúc Event Bus** (đề xuất từ đánh giá):
+
+```typescript
+class AppEventBus {
+  private channel: BroadcastChannel | null;
+  private storageKey = 'angia-smarthome-events';
+  private subscribers: Set<(event: EventBusEvent) => void> = new Set();
+
+  constructor() {
+    this.channel = 'BroadcastChannel' in window
+      ? new BroadcastChannel('angia-smarthome')
+      : null;
+  }
+
+  post(type: string, payload: any) {
+    const event: EventBusEvent = {
+      type,
+      payload,
+      timestamp: Date.now(),
+      id: crypto.randomUUID()
+    };
+
+    // Persist to localStorage for late-opening tabs
+    const events = JSON.parse(localStorage.getItem(this.storageKey) || '[]');
+    events.push(event);
+    if (events.length > 100) events.shift();
+    localStorage.setItem(this.storageKey, JSON.stringify(events));
+
+    // Broadcast to other tabs
+    if (this.channel) {
+      this.channel.postMessage(event);
+    }
+
+    // Notify local subscribers
+    this.subscribers.forEach(cb => cb(event));
+  }
+
+  subscribe(callback: (event: EventBusEvent) => void) {
+    this.subscribers.add(callback);
+
+    if (this.channel) {
+      this.channel.onmessage = (e) => callback(e.data);
+    }
+
+    // Fallback: localStorage storage event
+    window.addEventListener('storage', (e) => {
+      if (e.key === this.storageKey) {
+        const events = JSON.parse(e.newValue || '[]');
+        const lastEvent = events[events.length - 1];
+        if (lastEvent) callback(lastEvent);
+      }
+    });
+
+    return () => this.subscribers.delete(callback);
+  }
+
+  // Hydrate new tab with recent events
+  hydrate(): EventBusEvent[] {
+    return JSON.parse(localStorage.getItem(this.storageKey) || '[]');
+  }
+}
+```
+
+ — Tham khảo kiến trúc 3D smart home visualization với event-driven patterns
+
+**Event types:**
+
+```typescript
+type EventType =
+  | 'ROOM_CREATED' | 'ROOM_UPDATED' | 'ROOM_DELETED'
+  | 'ROOM_PINNED' | 'ROOM_STATUS_CHANGED'
+  | 'TENANT_ADDED' | 'TENANT_REMOVED' | 'TENANT_UPDATED'
+  | 'INVOICE_CREATED' | 'INVOICE_PAID' | 'INVOICE_OVERDUE'
+  | 'DEVICE_STATE_CHANGED' | 'DEVICE_WARNING'
+  | 'ZALO_MESSAGE_SENT' | 'ZALO_MESSAGE_DELIVERED'
+  | 'CHAT_MESSAGE' | 'MAINTENANCE_TICKET_CREATED'
+  | 'NOTIFICATION_CREATED';
+```
+
+### 4.5. Module 5: Zalo Integration (2 lớp)
+
+#### Lớp 1: Zalo.me Deep Link (Cục bộ, không cần API key)
+
+```typescript
+function sendZaloDeepLink(phone: string, message: string) {
+  // Chuẩn hóa số điện thoại về 0xxxxxxxxx
+  const normalized = normalizePhone(phone);
+  const encodedMessage = encodeURIComponent(message);
+  const url = `https://zalo.me/${normalized}?text=${encodedMessage}`;
+  window.open(url, '_blank');
+}
+
+function normalizePhone(phone: string): string {
+  // Chấp nhận: +84, 84, 0084, 0 → chuẩn hóa về 0xxxxxxxxx
+  const cleaned = phone.replace(/[^0-9]/g, '');
+  if (cleaned.startsWith('84')) return '0' + cleaned.slice(2);
+  if (cleaned.startsWith('0084')) return '0' + cleaned.slice(4);
+  if (cleaned.startsWith('0')) return cleaned;
+  return '0' + cleaned;
+}
+```
+
+,  — Zalo OA OpenAPI documentation
+
+#### Lớp 2: Zalo OA / ZNS (qua server trung gian)
+
+**Zalo OA OpenAPI endpoints** , :
+
+| Endpoint | Method | Mô tả |
+|---|---|---|
+| `https://openapi.zalo.me/2.0/oa/message` | POST | Gửi tin nhắn văn bản |
+| `https://openapi.zalo.me/2.0/oa/broadcast` | POST | Gửi hàng loạt |
+| `https://openapi.zalo.me/2.0/oa/media_message` | POST | Gửi media |
+| `https://openapi.zalo.me/2.0/oa/list_message` | POST | Gửi danh sách |
+| `https://openapi.zalo.me/2.0/oauth/access_token` | POST | Lấy access token |
+
+**ZNS (Zalo Notification Service)** — Template-based , , :
+
+```json
+{
+  "user": { "msisdn": "+84123456789" },
+  "clientMessageId": "invoice_123",
+  "type": "template",
+  "content": {
+    "template": {
+      "name": "HOA_DON_THANG_11",
+      "language": "vi",
+      "components": [{
+        "type": "body",
+        "parameters": [
+          { "type": "text", "name": "tenant_name", "text": "Nguyen Van A" },
+          { "type": "text", "name": "room", "text": "P.401" },
+          { "type": "text", "name": "amount", "text": "3,500,000" },
+          { "type": "text", "name": "due_date", "text": "05/12/2026" }
+        ]
+      }]
+    }
+  },
+  "channels": [{
+    "channel": "ZaloNotification",
+    "fallbackText": "Hoa don thang 11: 3,500,000d. Han thanh toan: 05/12/2026"
+  }]
+}
+```
+
+**OAuth v4 flow** :
+
+```
+1. Redirect user to Zalo OAuth consent page
+2. User authorizes → Zalo redirects back with authorization code
+3. Exchange code for access_token + refresh_token
+4. Use access_token for API calls
+5. Rotate refresh_token before expiry
+```
+
+**Xử lý hạn chế 7 ngày** :
+
+Zalo OA chỉ gửi tin cho user đã follow/tương tác trong 7 ngày. Giải pháp:
+
+```typescript
+async function sendZaloBatch(recipients: Recipient[]) {
+  const results = {
+    viaOA: [],
+    viaZNS: [],
+    viaDeepLink: []
+  };
+
+  for (const recipient of recipients) {
+    if (recipient.hasInteractedIn7Days) {
+      // Gửi qua Zalo OA API
+      results.viaOA.push(await sendViaOA(recipient.phone, recipient.message));
+    } else if (recipient.zaloUserId) {
+      // Gửi qua ZNS (template-based, gửi theo SĐT)
+      results.viaZNS.push(await sendViaZNS(recipient.phone, recipient.templateId, recipient.params));
+    } else {
+      // Fallback: zalo.me deep link
+      results.viaDeepLink.push({ phone: recipient.phone, method: 'deep_link' });
+    }
+  }
+
+  return results;
+}
+```
+
+### 4.6. Module 6: Smart Notification System
+
+**Tính năng:**
+- Ưu tiên (priority 1-3): khẩn cấp → cảnh báo → thông tin
+- Gom nhóm (grouping): cùng loại, cùng phòng
+- Giờ yên lặng (quiet hours): 22:00 - 07:00 chỉ gửi khẩn cấp
+- Auto-dismiss sau X phút
+- Link đến nguồn (phòng, hóa đơn, thiết bị)
+
+```typescript
+interface NotificationEngine {
+  create(type, title, message, priority, source): void;
+  groupByRoom(roomId): Notification[];
+  getUnread(): Notification[];
+  markRead(id): void;
+  clearAll(): void;
+}
+```
+
+### 4.7. Module 7: Chat & Giao tiếp
+
+**Tính năng:**
+- Chat 1-1 theo phòng (Quản lý ↔ Khách thuê)
+- Broadcast toàn tòa
+- File attachments (hình ảnh, PDF hóa đơn)
+- Read receipts
+- System messages (hóa đơn mới, bảo trì, cảnh báo)
+
+**IndexedDB schema cho Chat:**
+
+```typescript
+const chatSchema = {
+  name: 'chat_messages',
+  keyPath: 'id',
+  indexes: [
+    { name: 'roomId', keyPath: 'roomId' },
+    { name: 'senderId', keyPath: 'senderId' },
+    { name: 'timestamp', keyPath: 'timestamp' }
+  ]
+};
+```
+
+### 4.8. Module 8: Bảo trì & Cảnh báo 3D
+
+**Tính năng:**
+- Phiếu bảo trì (maintenance ticket)
+- Cảnh báo thiết bị trên mô hình 3D (mesh đổi màu đỏ)
+- Work order dispatch
+- Photo attachments
+- Status tracking: mở → đang xử lý → chờ vật tư → hoàn thành
+
+---
+
+## 🎨 PHẦN 5: GIAO DIỆN & UX
+
+### 5.1. Hệ màu Architectural Dark Glass
+
+| Vai trò | Màu | Hex/RGBA | Tỷ lệ |
+|---|---|---|---|
+| Nền sâu (Obsidian Slate) | `#090D16` | rgba(9, 13, 22, 1) | 60% |
+| Kính tối trong suốt | `#101726` | rgba(16, 23, 38, 0.86) | 30% |
+| Vàng Champagne (accent) | `#D4A853` | rgba(212, 168, 83, 1) | 10% |
+
+**CSS Glassmorphism:**
+
+```css
+.glass-panel {
+  background: rgba(16, 23, 38, 0.86);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 12px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+}
+
+.accent-button {
+  background: #D4A853;
+  color: #090D16;
+  border: none;
+  border-radius: 8px;
+  padding: 10px 20px;
+  font-weight: 600;
+  transition: all 0.2s ease;
+}
+
+.accent-button:hover {
+  background: #E5B864;
+  transform: translateY(-1px);
+}
+```
+
+### 5.2. Typography
+
+| Mục đích | Font | Lý do |
+|---|---|---|
+| UI chính | Plus Jakarta Sans | Unicode, hỗ trợ tiếng Việt, modern geometric |
+| Số liệu | JetBrains Mono | Tabular-nums, dễ đọc số tiền, chỉ số |
+
+### 5.3. Layout
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│  HEADER: Logo | Search | Notifications | User Profile        │
+├─────────────────────────────────────────────────────────────┤
+│  SIDEBAR          │  MAIN CONTENT (3D Canvas + Panels)       │
+│  ┌─────────────┐  │  ┌───────────────────────────────────┐  │
+│  │ Dashboard   │  │  │                                   │  │
+│  │ Rooms       │  │  │   THREE.JS CANVAS                 │  │
+│  │ Tenants     │  │  │   (Building 3D Model)             │  │
+│  │ Invoices    │  │  │                                   │  │
+│  │ Chat        │  │  │   [Room Pins] [Device States]     │  │
+│  │ Maintenance │  │  │                                   │  │
+│  │ Settings    │  │  └───────────────────────────────────┘  │
+│  └─────────────┘  │  ┌───────────────────────────────────┐  │
+│                   │  │  RIGHT PANEL (Contextual)         │  │
+│                   │  │  - Room details                   │  │
+│                   │  │  - Invoice summary                │  │
+│                   │  │  - Quick actions                  │  │
+│                   │  └───────────────────────────────────┘  │
+├─────────────────────────────────────────────────────────────┤
+│  FOOTER: Status bar | Sync status | Last updated             │
+└─────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## 📅 PHẦN 6: LỘ TRÌNH TRIỂN KHAI
+
+### Giai đoạn 1: Khung nền tảng (Tuần 1-2)
+
+| STT | Task | Deliverable |
+|---|---|---|
+| 1 | Setup Three.js + OrbitControls với damping | Scene 3D cơ bản, camera controls mượt |
+| 2 | Dựng mô hình tòa nhà 4 tầng mặc định (PBR materials) | GLB default model, environment map (HDR) |
+| 3 | IndexedDB wrapper (lưu/đọc GLB Blob) | `StorageService` với `saveGLB()`, `loadGLB()` |
+| 4 | GLTFLoader + drag-drop upload + auto-center | Upload UI, `Box3` auto-center, `DRACOLoader` |
+| 5 | Raycasting room pinning + lưu tọa độ | `RoomPinningService`, lưu `pin3D` vào Room |
+| 6 | WebGL fallback detection | Error boundary + 2D fallback UI |
+
+### Giai đoạn 2: Nghiệp vụ quản lý (Tuần 3-4)
+
+| STT | Task | Deliverable |
+|---|---|---|
+| 7 | CRUD Phòng & Khách thuê | RoomService, TenantService, UI forms |
+| 8 | Chốt điện nước + tính hóa đơn | InvoiceCalculator, InvoiceService |
+| 9 | Event Bus + BroadcastChannel | `AppEventBus` class, cross-tab sync |
+| 10 | Trạng thái phòng đồng bộ 3D ↔ Bảng dữ liệu | Room status badges on 3D model |
+| 11 | Backup/Restore JSON | Export/Import toàn bộ dữ liệu |
+
+### Giai đoạn 3: Zalo & Thông báo (Tuần 5-6)
+
+| STT | Task | Deliverable |
+|---|---|---|
+| 12 | Mẫu tin Zalo + biến động | `ZaloRule` engine, template system |
+| 13 | zalo.me deep link + gửi hàng loạt | `ZaloDeepLinkService`, batch sending |
+| 14 | Smart Notification (ưu tiên, gom nhóm, giờ yên lặng) | `NotificationEngine`, quiet hours |
+| 15 | Nhật ký Zalo + đồng bộ vào Giao tiếp | `ZaloDispatchLog`, chat integration |
+| 16 | Zalo OA API integration (server-side) | OAuth flow, `OA.message()`, `OA.broadcast()` |
+
+### Giai đoạn 4: Giao tiếp & Hoàn thiện (Tuần 7-8)
+
+| STT | Task | Deliverable |
+|---|---|---|
+| 17 | Chat 1-1 theo phòng + Broadcast toàn tòa | `ChatService`, IndexedDB chat storage |
+| 18 | Phiếu bảo trì + cảnh báo 3D | `MaintenanceService`, 3D warning overlays |
+| 19 | WebGL fallback + error boundary | Graceful degradation |
+| 20 | Tối ưu hiệu năng + responsive | GLB compression, lazy loading, mobile |
+| 21 | PWA setup (offline support) | Service Worker, Cache API |
+| 22 | Testing + documentation | Vitest tests, Playwright E2E, README |
+
+---
+
+## ⚠️ PHẦN 7: RỦI RO & GIẢM THIỂU
+
+| Rủi ro | Mức độ | Giảm thiểu |
+|---|---|---|
+| **Zalo OA hạn chế 7 ngày** — chỉ gửi được cho user đã tương tác | Trung bình | Dùng ZNS template cho gửi theo SĐT; zalo.me deep link fallback  |
+| **IndexedDB bị xóa khi bộ nhớ đầy** | Thấp | Tính năng backup JSON; cảnh báo dung lượng; `idb` library xử lý transaction bugs  |
+| **GLB quá lớn (>50MB) làm chậm tải** | Trung bình | Nén GLB bằng gltf-transform (Draco + texture WebP); lazy load; S3 CDN  |
+| **Safari BroadcastChannel hạn chế** (private browsing) | Thấp | localStorage fallback tự động  |
+| **WebGL context loss trên mobile** | Thấp | Error boundary + 2D fallback; `WebGLRenderingContext` availability check |
+| **IndexedDB transaction auto-close bug** (Safari/Firefox) | Thấp | Dùng thư viện `idb` (~1KB) đã xử lý vấn đề này |
+| **Zalo ZNS template approval delay** | Trung bình | Tạo template sớm; có fallback local messaging |
+| **CORS issues với Zalo OA API** | Trung bình | Proxy qua server trung gian; không gọi trực tiếp từ client |
+
+---
+
+## 🔒 PHẦN 8: BẢO MẬT
+
+### 8.1. Authentication & Authorization
+
+```typescript
+interface User {
+  id: string;
+  email: string;
+  passwordHash: string;
+  role: 'admin' | 'manager' | 'tenant';
+  permissions: string[];
+  createdAt: Date;
+}
+
+// Role-based access control
+const permissions = {
+  admin: ['*'],
+  manager: ['rooms:*', 'tenants:*', 'invoices:*', 'chat:*', 'maintenance:*'],
+  tenant: ['rooms:read', 'invoices:read', 'chat:*', 'maintenance:create']
+};
+```
+
+### 8.2. Zalo Security
+
+- **Access token chỉ lưu trên server**, không bao giờ lộ trên client 
+- OAuth v4 với refresh token rotation 
+- ZNS template-based — không gửi free-form text, chỉ fill template params 
+- Phone numbers lưu ở E.164 format (+84...) 
+
+### 8.3. Data Security
+
+- IndexedDB data encrypted at rest (dùng `crypto.subtle`)
+- Input sanitization cho chat messages (XSS prevention)
+- CSP headers cho WebGL canvas
+- Rate limiting cho Zalo API calls
+
+---
+
+## 📈 PHẦN 9: SCALABILITY & PERFORMANCE
+
+### 9.1. Caching Strategy (lấy cảm hứng từ Facebook)
+
+Facebook dùng Redis cache cho user information vì read-heavy workload . Áp dụng:
+
+```
+┌─────────────────────────────────────────────────────┐
+│           CACHING LAYERS                             │
+├─────────────────────────────────────────────────────┤
+│ L1: In-memory (Map)     - Hot data (current room)   │
+│ L2: localStorage        - Session data, config      │
+│ L3: IndexedDB           - GLB files, chat history   │
+│ L4: Server Redis        - Query cache, sessions     │
+│ L5: S3/CDN              - Static assets, GLB files  │
+└─────────────────────────────────────────────────────┘
+```
+
+### 9.2. Performance Optimization
+
+| Kỹ thuật | Mục đích |
+|---|---|
+| **GLB Draco compression** | Giảm 70-90% kích thước model  |
+| **Texture WebP** | Giảm kích thước texture, hỗ trợ transparency |
+| **Lazy loading** | Chỉ tải GLB khi cần, không load tất cả cùng lúc |
+| **InstancedMesh** | Render nhiều object giống nhau (ghế, bàn) với 1 draw call |
+| **Frustum culling** | Three.js tự động cull objects ngoài viewport |
+| **Level of Detail (LOD)** | Model đơn giản khi xa, chi tiết khi gần |
+| **Web Workers** | Xử lý GLB parsing, invoice calculation off main thread |
+| **RequestAnimationFrame** | Smooth 60fps animation loop |
+
+### 9.3. Database Indexing
+
+```typescript
+// IndexedDB indexes cho performance
+const indexes = {
+  rooms: ['buildingId', 'floor', 'status', 'tenantId'],
+  invoices: ['roomId', 'tenantId', 'period', 'status', 'dueDate'],
+  chat_messages: ['roomId', 'senderId', 'timestamp'],
+  zalo_logs: ['recipientPhone', 'status', 'sentAt']
+};
+```
+
+---
+
+## 🧪 PHẦN 10: TESTING STRATEGY
+
+```
+tests/
+├── unit/
+│   ├── three/
+│   │   ├── GLBLoader.test.ts
+│   │   ├── Raycaster.test.ts
+│   │   └── RoomPinning.test.ts
+│   ├── services/
+│   │   ├── EventBus.test.ts
+│   │   ├── InvoiceCalculator.test.ts
+│   │   └── ZaloService.test.ts
+│   └── utils/
+│       ├── phoneNormalization.test.ts
+│       └── storage.test.ts
+├── integration/
+│   ├── threejs-app-template.test.ts
+│   └── indexeddb-operations.test.ts
+├── e2e/
+│   ├── room-management.spec.ts
+│   ├── invoice-flow.spec.ts
+│   ├── zalo-sending.spec.ts
+│   └── 3d-interaction.spec.ts
+└── performance/
+    ├── glb-loading.bench.ts
+    └── event-bus.bench.ts
+```
+
+**Tools:** Vitest (unit), Playwright (E2E), Lighthouse (performance)
+
+---
+
+## 📋 PHẦN 11: CHECKLIST TRIỂN KHAI
+
+### Pre-launch
+- [ ] Three.js scene với damping + environment map
+- [ ] GLB upload + DRACOLoader + auto-center
+- [ ] Raycasting room pinning
+- [ ] IndexedDB wrapper (idb library)
+- [ ] Event Bus + BroadcastChannel + localStorage fallback
+- [ ] CRUD Rooms + Tenants
+- [ ] Invoice calculator + payment tracking
+- [ ] Zalo deep link + batch sending
+- [ ] Smart notifications (priority, grouping, quiet hours)
+- [ ] Chat 1-1 + broadcast
+- [ ] Maintenance tickets
+- [ ] WebGL fallback + error boundary
+- [ ] Backup/Restore JSON
+- [ ] PWA (offline support)
+- [ ] Responsive design (mobile)
+- [ ] Performance optimization (GLB compression, lazy loading)
+
+### Post-launch
+- [ ] Server-side Zalo OA API integration
+- [ ] ZNS template management
+- [ ] Multi-building support
+- [ ] Vendor portal (bảo trì)
+- [ ] Mobile app (React Native)
+- [ ] Analytics dashboard
+- [ ] AI-powered features (chatbot, predictive maintenance)
+
+---
+
+## 🎯 KẾT LUẬN
+
+Kế hoạch phần mềm này được thiết kế theo **kiến trúc microservices** (học từ Facebook ,  kết hợp với **mô hình property management SaaS** (học từ AppFolio, Buildium, DoorLoop , , . Các công nghệ cốt lõi (Three.js, IndexedDB, Zalo OA/ZNS, BroadcastChannel) đều đã được xác nhận khả thi qua nghiên cứu thực tế.
+
+**Điểm khác biệt của An Gia Smart Home 3D so với các nền tảng hiện có:**
+1. **Trực quan hóa 3D real-time** — không chỉ bảng biểu 2D, mà là mô hình tòa nhà tương tác được
+2. **Zalo-native** — tích hợp sâu với Zalo (deep link + OA API + ZNS), phù hợp thị trường Việt Nam
+3. **Offline-first** — IndexedDB + localStorage, hoạt động không cần internet
+4. **Cross-tab sync** — BroadcastChannel cho đồng bộ tức thì giữa các tab
+5. **Smart notifications** — ưu tiên, gom nhóm, giờ yên lặng
+
+**Bạn có thể bắt đầu triển khai ngay từ Giai đoạn 1.** Nếu cần code mẫu chi tiết cho bất kỳ module nào (Three.js setup, IndexedDB schema, Event Bus, Zalo API integration), tôi sẵn sàng hỗ trợ.
+
+---
+
+*Ngày lập kế hoạch: 29/11/2026*
+*Nguồn tham khảo: Three.js documentation, Zalo OA OpenAPI, property management SaaS architecture patterns, Facebook system design*
